@@ -1,91 +1,73 @@
-# Project 50: ArgoCD GitOps Home Lab
+# GitOps lab with Argo CD
 
-![Level](https://img.shields.io/badge/level-beginner--friendly-brightgreen)
-![Cost](https://img.shields.io/badge/cost-local--only-blue)
-![Cloud](https://img.shields.io/badge/cloud-not--required-lightgrey)
-![Workflow](https://img.shields.io/badge/workflow-GitOps-purple)
+A personal lab where Git controls what runs in a Kubernetes cluster. Argo CD watches this repository and keeps the cluster matching it. It runs on a laptop with Minikube, so there is no cloud cost.
 
-Student-friendly GitOps lab for running a simple Kubernetes app locally with Kind or Minikube and deploying it through ArgoCD.
-
-## What You Learn
-
-- How GitOps differs from manual `kubectl apply`
-- How ArgoCD watches Git and reconciles cluster state
-- How to structure app manifests for dev/staging style promotion
-- How sync, drift, rollback, and health checks work
-
-## Architecture
+## How it works
 
 ```mermaid
 flowchart LR
-  Student["Student edits Git repo"] --> AppManifest["k8s/ manifests"]
-  AppManifest --> ArgoApp["ArgoCD Application"]
-  ArgoApp --> ArgoCD["ArgoCD controller"]
-  ArgoCD --> Cluster["Kind or Minikube cluster"]
-  Cluster --> Workload["hello-gitops Deployment + Service"]
+  Commit["Commit to Git"] --> Repo["This repo: k8s/"]
+  Repo --> Argo["Argo CD"]
+  Argo --> Cluster["Minikube cluster"]
+  Cluster -. "manual changes undone" .-> Argo
 ```
 
-## Prerequisites
+Automatic sync, self-healing and pruning are turned on in `argocd/application.yaml`.
 
-- Docker
-- Kind for the one-command workflow, or Minikube if you prefer manual setup
-- `kubectl`
-- ArgoCD CLI, optional but useful
+## What was tested
 
-## One-Command Local Workflow
+All four tests were run on December 29, 2026.
+
+| Test | Action | Result |
+|---|---|---|
+| Self-healing | Scaled to 5 pods by hand, bypassing Git | Back to 2 pods within about 20 seconds |
+| Change through Git | Committed a change from 2 to 3 pods | Third pod running within 30 seconds of the refresh |
+| Bad release | Committed an image tag that does not exist | New pod failed to start; the 3 existing pods kept running |
+| Rollback | Ran `git revert` and pushed | App healthy again on 3 pods |
+
+Argo CD was asked to check Git immediately during the tests. Left alone, it checks every few minutes.
+
+### Self-healing
+![The terminal shows 2/5 pods, then 2/2 after Argo CD undoes the manual change](docs/02-self-healing.png)
+
+### Bad release, with the app still running
+![One new pod shows ImagePullBackOff while three existing pods are healthy](docs/03-bad-release.png)
+
+### Rollback through Git
+![Argo CD shows the revert commit as synced and healthy with three pods](docs/04-rollback.png)
+
+## Run it yourself
+
+You need Docker, Minikube and `kubectl`. To make your own changes, fork this repo and set `repoURL` in `argocd/application.yaml` to your fork.
 
 ```bash
-make validate
-make up
-make logs
-make down
-```
-
-`make up` creates a local Kind cluster named `gitops-lab`, installs ArgoCD, and applies `argocd/application.yaml`.
-
-## Manual Quick Start
-
-```bash
-kind create cluster --name gitops-lab
+minikube start -p gitops --driver=docker --cpus=2 --memory=3072
 kubectl create namespace argocd
-kubectl apply -n argocd -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
-kubectl wait --for=condition=available --timeout=180s deployment/argocd-server -n argocd
+kubectl apply -n argocd --server-side --force-conflicts -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+kubectl wait -n argocd --for=condition=Ready pod --all --timeout=600s
 kubectl apply -f argocd/application.yaml
-kubectl get applications -n argocd
 ```
 
-Update `argocd/application.yaml` so `repoURL` points to your fork before using it with a real GitHub repo.
-
-## Validation
+Open the dashboard at https://localhost:8085 while this is running:
 
 ```bash
-make validate
+kubectl port-forward svc/argocd-server -n argocd 8085:443
 ```
 
-This parses the Kubernetes and ArgoCD YAML locally, so it works before a cluster or ArgoCD CRD exists.
+Stop the cluster with `minikube stop -p gitops`, or remove it with `minikube delete -p gitops`.
 
-## Troubleshooting
+The `Makefile` comes from the original project and uses Kind instead of Minikube.
 
-- `no matches for kind "Application"`: install ArgoCD before applying the manifest to a cluster; `make validate` is only a local YAML check.
-- `repoURL` sync fails: fork this repository and update `argocd/application.yaml` to your fork URL and branch.
-- App namespace missing: confirm `syncOptions` still includes `CreateNamespace=true`.
-- Kind cluster already exists: run `make down`, or use `CLUSTER=my-gitops-lab make up`.
+## Limits
 
-## Cleanup
+This is a lab, not a production setup.
 
-```bash
-make down
-```
+- One cluster and one environment, with a sample app
+- No health probes, so Kubernetes only checks that the container is running
+- Changes go straight to `main` without a pull request review
+- The Argo CD install follows the `stable` branch instead of a fixed version (v3.6.7 was used here)
+- No monitoring or alerting yet
 
-For Minikube users:
+## Credit
 
-```bash
-minikube delete
-```
-
-## Stretch Goals
-
-- Add a `staging` overlay.
-- Add ArgoCD sync waves.
-- Add image automation.
-- Break the deployment and use ArgoCD rollback.
+Based on [project-50 from DevCloudNinjas/DevOps-Projects](https://github.com/DevCloudNinjas/DevOps-Projects/tree/master/project-50-argocd-gitops-home-lab), used under the MIT License. The Minikube setup, tests and results are my own.
