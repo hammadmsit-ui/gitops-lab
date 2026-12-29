@@ -17,7 +17,7 @@ spec:
     spec:
       containers:
         - name: app
-          image: nginxdemos/hello:broken-tag
+          image: nginxdemos/hello:0.4
           ports:
             - containerPort: 80
           resources:
